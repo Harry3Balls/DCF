@@ -41,24 +41,40 @@ registry: dict[str, Field] = {}
 blocked: list[str] = []
 
 
-def resolve(label: str, key: str, f: Field, fmt: str = "%.4f"):
+def resolve(label: str, key: str, f: Field, fmt: str = "%.0f", pct: bool = False):
+    """pct=True: invoer en weergave in procenten (4 = 4%), intern een fractie (0.04)."""
+    k, s, unit = f"{ticker}_{key}", (100.0 if pct else 1.0), (" (%)" if pct else "")
     if f.value is None:
-        v = st.sidebar.number_input(f"⚠️ {label}: ONTBREEKT ({f.note})",
-                                    value=None, format=fmt, key=f"{ticker}_{key}")
+        if f.suggest is not None:
+            v = st.sidebar.number_input(f"⚠️ {label}{unit}: VOORSTEL, controleer ({f.note})",
+                                        value=float(f.suggest) * s, format=fmt, key=k)
+        else:
+            v = st.sidebar.number_input(f"⚠️ {label}{unit}: ONTBREEKT ({f.note})",
+                                        value=None, format=fmt, key=k)
         if v is None:
             blocked.append(label)
             registry[label] = Field(None, "Missing", f.note)
             return None
-        registry[label] = Field(float(v), "Manual Override", f.note)
-        return float(v)
-    v = st.sidebar.number_input(f"{label} [{f.source}]", value=float(f.value),
-                                format=fmt, key=f"{ticker}_{key}")
-    if v is None:  # veld leeggemaakt door gebruiker: behandelen als ontbrekend
+        registry[label] = Field(float(v) / s, "Manual Override", f.note)
+        return float(v) / s
+    shown = float(f.value) * s
+    v = st.sidebar.number_input(f"{label}{unit} [{f.source}]", value=shown, format=fmt, key=k)
+    if v is None:  # veld leeggemaakt: behandelen als ontbrekend
         blocked.append(label)
         registry[label] = Field(None, "Missing", "veld leeggemaakt")
         return None
-    registry[label] = Field(float(v), f.source if v == f.value else "Manual Override", f.note)
-    return float(v)
+    registry[label] = Field(float(v) / s, f.source if v == shown else "Manual Override", f.note)
+    return float(v) / s
+
+
+def assume(label: str, default: float, fmt: str = "%.2f", pct: bool = True):
+    s = 100.0 if pct else 1.0
+    v = st.sidebar.number_input(label + (" (%)" if pct else ""), value=float(default) * s,
+                                format=fmt, key=f"{ticker}_a_{label}")
+    if v is None:
+        st.error(f"Vul '{label}' in.")
+        st.stop()
+    return float(v) / s
 
 
 F = d.fields
@@ -76,28 +92,47 @@ price = resolve("Koers", "price", F["price"], "%.2f")
 beta = resolve("Beta", "beta", F["beta"], "%.2f")
 
 st.sidebar.header("Afgeleide aannames")
-tax = resolve("Belastingtarief", "tax", F["tax_rate"])
-da_pct = resolve("D&A % omzet", "da", F["da_pct"])
-capex_pct = resolve("CapEx % omzet", "capex", F["capex_pct"])
-nwc_pct = resolve("Non-cash NWC % omzet", "nwc", F["nwc_pct"])
-kd_pre = resolve("Kosten vreemd vermogen (voor belasting)", "kd", F["kd_pre_tax"])
-rf = resolve("Risicovrije rente", "rf", rf_field)
+tax = resolve("Belastingtarief", "tax", F["tax_rate"], "%.2f", pct=True)
+da_pct = resolve("D&A % omzet", "da", F["da_pct"], "%.2f", pct=True)
+capex_pct = resolve("CapEx % omzet", "capex", F["capex_pct"], "%.2f", pct=True)
+nwc_pct = resolve("Non-cash NWC % omzet", "nwc", F["nwc_pct"], "%.2f", pct=True)
+kd_pre = resolve("Kosten vreemd vermogen (voor belasting)", "kd", F["kd_pre_tax"], "%.2f", pct=True)
+rf = resolve("Risicovrije rente", "rf", rf_field, "%.2f", pct=True)
 
 if blocked:
     st.error("Waardering geblokkeerd. Vul in de sidebar in: " + ", ".join(blocked))
     st.stop()
 
+problems = []
+if shares <= 0:
+    problems.append("Aantal verwaterde aandelen moet groter dan 0 zijn.")
+if price <= 0 or mcap <= 0 or rev0 <= 0:
+    problems.append("Koers, beurswaarde en omzet moeten groter dan 0 zijn.")
+if not -0.01 <= rf <= 0.15:
+    problems.append(f"Risicovrije rente van {rf:.1%} lijkt onjuist (verwacht ca. 0-8%). Vul in procenten in, bijv. 3 voor 3%.")
+if not 0 <= tax <= 0.5:
+    problems.append(f"Belastingtarief van {tax:.1%} valt buiten 0-50%.")
+if not 0.005 <= kd_pre <= 0.15:
+    problems.append(f"Kosten vreemd vermogen van {kd_pre:.1%} valt buiten 0,5-15%.")
+if not 0 <= beta <= 4:
+    problems.append(f"Beta van {beta:.2f} valt buiten 0-4.")
+if problems:
+    st.error("Controleer de invoer:\n\n" + "\n\n".join("- " + p for p in problems))
+    st.stop()
+
 st.sidebar.header("Vrije aannames (default, aanpasbaar)")
-erp = st.sidebar.number_input("Equity risk premium", value=0.055, format="%.3f")
+erp = assume("Marktrisicopremie", 0.055)
 years = st.sidebar.slider("Explicietperiode (jaren)", 3, 10, 5)
-g_start = st.sidebar.number_input("Omzetgroei jaar 1", value=0.08, format="%.3f")
-g_end = st.sidebar.number_input("Omzetgroei laatste jaar", value=0.03, format="%.3f")
-margin_end = st.sidebar.number_input("EBIT-marge laatste jaar", value=float(ebit0 / rev0), format="%.3f")
-g_term = st.sidebar.number_input("Terminal growth (Gordon)", value=0.02, format="%.3f")
+g_start = assume("Omzetgroei jaar 1", 0.08)
+g_end = assume("Omzetgroei laatste jaar", 0.03)
+margin_end = assume("EBIT-marge laatste jaar", ebit0 / rev0)
+g_term = assume("Terminal growth (Gordon)", 0.02)
+if not 0 <= erp <= 0.15 or not -0.05 <= g_term <= 0.05:
+    st.error("Marktrisicopremie (0-15%) of terminal growth (max 5%) lijkt onjuist. Vul in procenten in, bijv. 2 voor 2%.")
+    st.stop()
 ev_now = mcap + debt - cash + minority + preferred
 mult_default = ev_now / ebitda0 if ebitda0 else 10.0
-exit_mult = st.sidebar.number_input("Exit multiple EV/EBITDA (default = huidige, Calculated)",
-                                    value=float(round(mult_default, 1)), format="%.1f")
+exit_mult = assume("Exit multiple EV/EBITDA (default = huidige)", round(mult_default, 1), "%.1f", pct=False)
 
 # --- Berekening --------------------------------------------------------------
 bridge = Bridge(debt, cash, minority, preferred, shares)
@@ -148,7 +183,7 @@ else:
              f"Jouw aanname: {g_start:.1%}.")
 
 st.subheader("Historische UFCF (non-cash NWC)")
-st.dataframe(historical_ufcf(d.history, tax).style.format("{:,.0f}", na_rep="ONTBREEKT"))
+st.dataframe(historical_ufcf(d.history, tax).astype(float).style.format("{:,.0f}", na_rep="ONTBREEKT"))
 st.subheader("Prognose")
 st.dataframe(proj.style.format("{:,.2f}"))
 st.subheader("WACC-opbouw")
