@@ -128,6 +128,18 @@ def fetch_company(ticker: str) -> CompanyData:
         fields[key] = (Field(float(v), "API") if v is not None
                        else Field(None, "Missing", f"'{info_key}' niet beschikbaar"))
 
+    # Aandelen: zo nodig afgeleid uit beurswaarde / koers (zichtbaar als "Calculated")
+    if fields["diluted_shares"].value is None:
+        p_, mc_ = fields["price"].value, fields["market_cap"].value
+        if p_ and mc_:
+            fields["diluted_shares"] = Field(
+                mc_ / p_, "Calculated", "beurswaarde ÷ koers (geen verwaterd aantal in bron)")
+    # Minderheidsbelang en preferente aandelen ontbreken in de bron meestal omdat ze er niet zijn:
+    # expliciet gelabeld als aanname 0, niet blokkerend.
+    for k in ("minority", "preferred"):
+        if fields[k].value is None:
+            fields[k] = Field(0.0, "Assumed 0", f"niet in bron ({fields[k].note}); aangenomen 0")
+
     # Afgeleide velden, begrensd: buiten bandbreedte = Missing (geen stille clamp)
     eff_tax = None
     if not h.empty and {"tax_provision", "pretax_income"} <= set(h.columns):

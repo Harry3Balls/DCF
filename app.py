@@ -84,8 +84,8 @@ ebit0 = resolve("EBIT", "ebit", F["ebit"], "%.0f")
 ebitda0 = resolve("EBITDA", "ebitda", F["ebitda"], "%.0f")
 debt = resolve("Totale schuld", "debt", F["total_debt"], "%.0f")
 cash = resolve("Kas & ST-beleggingen", "cash", F["cash"], "%.0f")
-minority = resolve("Minderheidsbelang (0 = bevestigd nul)", "min", F["minority"], "%.0f")
-preferred = resolve("Preferred stock (0 = bevestigd nul)", "pref", F["preferred"], "%.0f")
+minority = resolve("Minderheidsbelang", "min", F["minority"], "%.0f")
+preferred = resolve("Preferred stock", "pref", F["preferred"], "%.0f")
 shares = resolve("Verwaterde aandelen", "sh", F["diluted_shares"], "%.0f")
 mcap = resolve("Beurswaarde", "mcap", F["market_cap"], "%.0f")
 price = resolve("Koers", "price", F["price"], "%.2f")
@@ -102,6 +102,14 @@ rf = resolve("Risicovrije rente", "rf", rf_field, "%.2f", pct=True)
 if blocked:
     st.error("Waardering geblokkeerd. Vul in de sidebar in: " + ", ".join(blocked))
     st.stop()
+
+assumed = [k for k, v in registry.items() if v.source == "Assumed 0"]
+if assumed:
+    st.info("Niet in de bron gevonden en aangenomen als 0: " + ", ".join(assumed)
+            + ". Pas dit in de sidebar aan als dit bedrijf die posten wel heeft.")
+derived = [k for k, v in registry.items() if v.source == "Calculated" and k == "Verwaterde aandelen"]
+if derived:
+    st.info("Aantal aandelen is berekend als beurswaarde ÷ koers, omdat de bron geen verwaterd aantal geeft.")
 
 problems = []
 if shares <= 0:
