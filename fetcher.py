@@ -39,6 +39,7 @@ class Field:
     value: float | None
     source: str
     note: str = ""
+    suggest: float | None = None  # zichtbaar voorstel, nooit stilzwijgend gebruikt
 
 
 @dataclass
@@ -116,8 +117,9 @@ def fetch_company(ticker: str) -> CompanyData:
         fields[name] = _latest(h, name) if not h.empty else Field(None, "Missing", "geen data")
     if fields["diluted_shares"].value is None:
         so = info.get("sharesOutstanding")
-        fields["diluted_shares"].note += (
-            f" (hint: sharesOutstanding = {so:,.0f}, maar dat is niet verwaterd)" if so else "")
+        if so:
+            fields["diluted_shares"].note += " (sharesOutstanding, niet verwaterd)"
+            fields["diluted_shares"].suggest = float(so)
     elif fields["diluted_shares"].source == "API":
         fields["diluted_shares"].note = "gewogen gemiddelde verwaterde aandelen, geen ultimo-stand"
 
