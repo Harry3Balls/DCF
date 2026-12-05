@@ -19,7 +19,7 @@ def load(ticker: str):
     return fetch_company(ticker), fetch_risk_free(ticker)
 
 
-ticker = st.sidebar.text_input("Ticker (bijv. AAPL, ASML.AS)", "AAPL").strip()
+ticker = st.sidebar.text_input("Ticker (bijv. AAPL, ASML.AS)", "AAPL").strip().upper()
 if st.sidebar.button("Ververs data"):
     load.clear()
 d, rf_field = load(ticker)
@@ -44,14 +44,19 @@ blocked: list[str] = []
 def resolve(label: str, key: str, f: Field, fmt: str = "%.4f"):
     if f.value is None:
         v = st.sidebar.number_input(f"⚠️ {label}: ONTBREEKT ({f.note})",
-                                    value=None, format=fmt, key=key)
+                                    value=None, format=fmt, key=f"{ticker}_{key}")
         if v is None:
             blocked.append(label)
             registry[label] = Field(None, "Missing", f.note)
             return None
         registry[label] = Field(float(v), "Manual Override", f.note)
         return float(v)
-    v = st.sidebar.number_input(f"{label} [{f.source}]", value=float(f.value), format=fmt, key=key)
+    v = st.sidebar.number_input(f"{label} [{f.source}]", value=float(f.value),
+                                format=fmt, key=f"{ticker}_{key}")
+    if v is None:  # veld leeggemaakt door gebruiker: behandelen als ontbrekend
+        blocked.append(label)
+        registry[label] = Field(None, "Missing", "veld leeggemaakt")
+        return None
     registry[label] = Field(float(v), f.source if v == f.value else "Manual Override", f.note)
     return float(v)
 
